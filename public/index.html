@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Buy a Product - UPI Intent + Card OTP + Netbanking</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        padding: 30px;
+        background: #f8f9fa;
+        color: #333;
+      }
+
+      h1 {
+        margin-bottom: 5px;
+      }
+
+      p {
+        font-weight: bold;
+        margin-top: 0;
+      }
+
+      label {
+        display: block;
+        margin-top: 20px;
+        margin-bottom: 5px;
+        font-weight: bold;
+      }
+
+      select,
+      input[type="text"] {
+        padding: 8px 12px;
+        font-size: 14px;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        width: 250px;
+        max-width: 100%;
+      }
+
+      input[type="text"] {
+        margin-top: 5px;
+      }
+
+      button {
+        margin-top: 20px;
+        padding: 10px 20px;
+        font-size: 14px;
+        background: #007bff;
+        color: #fff;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+
+      button:hover {
+        background: #0056b3;
+      }
+
+      #loader {
+        background: #fff3cd;
+        border: 1px solid #ffeeba;
+        padding: 15px;
+        border-radius: 4px;
+        margin-top: 20px;
+      }
+
+      #result {
+        margin-top: 30px;
+        font-size: 16px;
+      }
+
+      .psp-option {
+        display: inline-block;
+        margin: 10px;
+        cursor: pointer;
+        text-align: center;
+      }
+
+      .psp-option img {
+        width: 80px;
+        height: 80px;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        transition: transform 0.2s;
+      }
+
+      .psp-option img:hover {
+        transform: scale(1.05);
+        border-color: #007bff;
+      }
+
+      #pspOptions,
+      #cardOtpOptions {
+        margin-top: 30px;
+        background: #fff;
+        padding: 15px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+      }
+
+      #otpForm {
+        margin-top: 15px;
+      }
+
+      #otpForm input[type="text"] {
+        width: 200px;
+      }
+
+      #otpForm button {
+        margin-left: 10px;
+      }
+
+      .hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Loader -->
+    <div id="loader" style="display: none">
+      <h3>Processing your payment... Please wait.</h3>
+    </div>
+
+    <!-- PSP Options -->
+    <div id="pspOptions" style="display: none">
+      <h3>Select your UPI App:</h3>
+      <div id="pspList"></div>
+    </div>
+
+    <!-- Card OTP Options -->
+    <div id="cardOtpOptions" style="display: none">
+      <h3>Complete your Card Payment</h3>
+      <button id="bankPageBtn">Enter OTP on Bank Page</button>
+      <button id="nativeOtpBtn" style="display: none">Enter OTP Here</button>
+      <div id="otpForm" style="display: none">
+        <input type="text" id="otpInput" placeholder="Enter OTP" />
+        <button id="submitOtpBtn">Submit OTP</button>
+        <button id="resendOtpBtn">Resend OTP</button>
+      </div>
+    </div>
+
+    <h1>Buy Product - Demo</h1>
+    <label>Amount:</label>
+    <input type="number" id="amount" placeholder="Enter amount" value="100" />
+
+    <label>Currency:</label>
+    <input type="text" id="currency" placeholder="INR" value="INR" />
+
+    <!-- New: Region selector -->
+    <label>Select Region:</label>
+    <select id="regionSelect">
+      <option value="">-- Choose Region --</option>
+      <option value="india">India</option>
+      <option value="curlec">Curlec (Malaysia)</option>
+    </select>
+
+    <!-- Payment method selector -->
+    <label>Select Payment Method:</label>
+    <select id="methodSelect" disabled>
+      <option value="">-- Choose --</option>
+    </select>
+
+    <!-- Existing input fields -->
+    <div id="vpaField" class="hidden">
+      <label>Customer VPA:</label>
+      <input
+        type="text"
+        id="vpa"
+        placeholder="customer@upi"
+        value="success@razorpay"
+      />
+    </div>
+
+    <div id="cardField" class="hidden">
+      <label>Card Number:</label>
+      <input type="text" id="cardNumber" placeholder="4111111111111111" />
+    </div>
+
+    <div id="bankField" class="hidden">
+      <label>Bank Code:</label>
+      <input type="text" id="bankCode" placeholder="HDFC" />
+    </div>
+
+    <div id="walletField" class="hidden">
+      <label>Wallet Name:</label>
+      <input type="text" id="wallet" placeholder="paytm" />
+    </div>
+
+    <br />
+    <button id="payBtn" class="hidden">PAY NOW</button>
+
+    <!-- Result -->
+    <div id="result"></div>
+
+    <script>
+      let cardPaymentId = null;
+      let netbankingPaymentId = null;
+      let otpGenerateUrl = null;
+      let otpSubmitUrl = null;
+      let otpResendUrl = null;
+
+      const methodSelect = document.getElementById("methodSelect");
+      const payBtn = document.getElementById("payBtn");
+
+      const regionSelect = document.getElementById("regionSelect");
+      //const methodSelect = document.getElementById("methodSelect");
+      //const payBtn = document.getElementById("payBtn");
+
+      const paymentOptions = {
+        india: [
+          { value: "intent", label: "UPI Intent" },
+          { value: "collect", label: "UPI Collect" },
+          { value: "card", label: "Card" },
+          { value: "netbanking", label: "Netbanking" },
+          { value: "wallet", label: "Wallet" },
+        ],
+        curlec: [
+          { value: "card", label: "Card" },
+          { value: "wallet", label: "Wallet" },
+          { value: "fpx", label: "FPX" },
+        ],
+      };
+
+      regionSelect.addEventListener("change", () => {
+        const region = regionSelect.value;
+        methodSelect.innerHTML = '<option value="">-- Choose --</option>';
+
+        if (region && paymentOptions[region]) {
+          methodSelect.disabled = false;
+          paymentOptions[region].forEach((opt) => {
+            const option = document.createElement("option");
+            option.value = opt.value;
+            option.textContent = opt.label;
+            methodSelect.appendChild(option);
+          });
+        } else {
+          methodSelect.disabled = true;
+        }
+
+        document.getElementById("payBtn").classList.add("hidden");
+      });
+
+      methodSelect.addEventListener("change", () => {
+        const method = methodSelect.value;
+        document.getElementById("vpaField").classList.add("hidden");
+        document.getElementById("cardField").classList.add("hidden");
+        document.getElementById("bankField").classList.add("hidden");
+        document.getElementById("walletField").classList.add("hidden");
+
+        if (method === "collect") {
+          document.getElementById("vpaField").classList.remove("hidden");
+        } else if (method === "card") {
+          document.getElementById("cardField").classList.remove("hidden");
+        } else if (method === "netbanking") {
+          document.getElementById("bankField").classList.remove("hidden");
+        } else if (method === "wallet") {
+          document.getElementById("walletField").classList.remove("hidden");
+        }
+
+        if (method) payBtn.classList.remove("hidden");
+        else payBtn.classList.add("hidden");
+      });
+
+      payBtn.addEventListener("click", () => {
+        const method = methodSelect.value;
+        if (!method) {
+          alert("Please select a payment method.");
+          return;
+        }
+        pay(method);
+      });
+
+      methodSelect.addEventListener("change", () => {
+        const method = methodSelect.value;
+        document.getElementById("vpaField").classList.add("hidden");
+        document.getElementById("cardField").classList.add("hidden");
+        document.getElementById("bankField").classList.add("hidden");
+        document.getElementById("walletField").classList.add("hidden");
+
+        if (method === "collect") {
+          document.getElementById("vpaField").classList.remove("hidden");
+        } else if (method === "card") {
+          document.getElementById("cardField").classList.remove("hidden");
+        } else if (method === "netbanking") {
+          document.getElementById("bankField").classList.remove("hidden");
+        } else if (method === "wallet") {
+          document.getElementById("walletField").classList.remove("hidden");
+        }
+        if (method) payBtn.classList.remove("hidden");
+        else payBtn.classList.add("hidden");
+      });
+
+      payBtn.addEventListener("click", () => {
+        const method = methodSelect.value;
+        if (!method) {
+          alert("Please select a payment method.");
+          return;
+        }
+        pay(method);
+      });
+
+      function pay(method) {
+        const formData = {
+          amount: document.getElementById("amount").value,
+          currency: document.getElementById("currency").value,
+          vpa: document.getElementById("vpa").value,
+          cardNumber: document.getElementById("cardNumber").value,
+          bankCode: document.getElementById("bankCode").value,
+          wallet: document.getElementById("wallet").value,
+        };
+
+        document.getElementById("loader").style.display = "block";
+        document.getElementById("result").innerHTML = "";
+        document.getElementById("pspOptions").style.display = "none";
+        document.getElementById("cardOtpOptions").style.display = "none";
+        document.getElementById("otpForm").style.display = "none";
+
+        fetch(`/pay/${method}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(formData),
+        })
+          .then((res) => res.json())
+          .then((data) => {
+            document.getElementById("loader").style.display = "none";
+
+            const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+            if (method === "intent" && data.pspLinks && data.pollUrl) {
+              const pspList = document.getElementById("pspList");
+              pspList.innerHTML = "";
+
+              addPspOption(
+                "Google Pay",
+                data.pspLinks.gpay,
+                "https://upload.wikimedia.org/wikipedia/commons/f/f2/Google_Pay_Logo.svg"
+              );
+              addPspOption(
+                "PhonePe",
+                data.pspLinks.phonepe,
+                "https://upload.wikimedia.org/wikipedia/commons/7/71/PhonePe_Logo.svg"
+              );
+              addPspOption(
+                "Paytm",
+                data.pspLinks.paytm,
+                "https://upload.wikimedia.org/wikipedia/commons/2/24/Paytm_Logo_%28standalone%29.svg"
+              );
+
+              if (!isIOS) {
+                addPspOption(
+                  "Other UPI Apps",
+                  data.pspLinks.fallback,
+                  "https://upload.wikimedia.org/wikipedia/commons/6/6f/UPI_logo.svg"
+                );
+              }
+
+              document.getElementById("pspOptions").style.display = "block";
+              startPolling(data.pollUrl);
+            } else if (method === "collect") {
+              if (data.pollUrl) {
+                startPollingCollect(data.pollUrl);
+              } else {
+                document.getElementById("result").innerHTML =
+                  "❌ Missing poll URL for UPI Collect.";
+              }
+            } else if (method === "card") {
+              setupCardUI(data);
+            } else if (method === "wallet") {
+              setupWalletUI(data);
+            } else if (method === "fpx") {
+              setupFpxUI(data);
+            } else if (method === "netbanking") {
+              setupNetbankingUI(data);
+            } else {
+              document.getElementById("result").innerHTML =
+                JSON.stringify(data);
+            }
+          })
+          .catch((err) => {
+            console.error(err);
+            document.getElementById("loader").style.display = "none";
+            document.getElementById("result").innerHTML =
+              "Something went wrong!";
+          });
+      }
+      function addPspOption(name, deeplink, logoUrl) {
+        const div = document.createElement("div");
+        div.className = "psp-option";
+        div.innerHTML = `<img src="${logoUrl}" alt="${name}" title="${name}" />`;
+
+        div.onclick = () => {
+          const timeout = setTimeout(() => {
+            alert(`${name} app may not be installed on your device.`);
+          }, 2000);
+          window.location.href = deeplink;
+          document.addEventListener("visibilitychange", () => {
+            if (document.hidden) {
+              clearTimeout(timeout);
+            }
+          });
+        };
+
+        document.getElementById("pspList").appendChild(div);
+      }
+
+      function startPollingCollect(pollUrl) {
+        const urlParts = pollUrl.split("/");
+        const paymentId = urlParts[urlParts.length - 1];
+
+        document.getElementById("loader").style.display = "block";
+
+        const pollInterval = setInterval(() => {
+          fetch(`/poll/${paymentId}`)
+            .then((r) => r.json())
+            .then((status) => {
+              console.log("Collect Poll Status:", status);
+              if (
+                status.status === "captured" ||
+                status.status === "authorized"
+              ) {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "✅ UPI Collect Payment Successful: " + status.id;
+              } else if (status.status === "failed") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "❌ UPI Collect Payment Failed";
+              }
+            })
+            .catch((err) => {
+              console.error(err);
+              clearInterval(pollInterval);
+              document.getElementById("loader").style.display = "none";
+              document.getElementById("result").innerHTML =
+                "Error polling UPI Collect payment.";
+            });
+        }, 3000);
+      }
+
+      function startPolling(pollUrl) {
+        document.getElementById("loader").style.display = "block";
+
+        const pollInterval = setInterval(() => {
+          fetch(pollUrl)
+            .then((r) => r.json())
+            .then((status) => {
+              console.log("Polled Status:", status);
+              if (
+                status.status === "captured" ||
+                status.status === "authorized"
+              ) {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "✅ Payment Successful: " + status.id;
+              } else if (status.status === "failed") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "❌ Payment Failed";
+              }
+            })
+            .catch((err) => {
+              console.error(err);
+              clearInterval(pollInterval);
+              document.getElementById("loader").style.display = "none";
+              document.getElementById("result").innerHTML =
+                "Error polling payment status.";
+            });
+        }, 3000);
+      }
+
+      function setupCardUI(data) {
+        const redirectUrl = data.redirectUrl;
+        otpGenerateUrl = data.otpGenerateUrl;
+        cardPaymentId = data.paymentId;
+
+        if (redirectUrl) {
+          document.getElementById("cardOtpOptions").style.display = "block";
+
+          document.getElementById("bankPageBtn").onclick = () => {
+            document.getElementById("loader").style.display = "block";
+            const newTab = window.open(redirectUrl, "_blank");
+            const interval = setInterval(() => {
+              if (newTab.closed) {
+                clearInterval(interval);
+                document.getElementById("loader").style.display = "none";
+                pollCardPaymentStatus();
+              }
+            }, 1000);
+          };
+
+          if (otpGenerateUrl) {
+            document.getElementById("nativeOtpBtn").style.display =
+              "inline-block";
+            document.getElementById("nativeOtpBtn").onclick = () => {
+              document.getElementById("otpForm").style.display = "block";
+              generateOtp();
+            };
+            document.getElementById("submitOtpBtn").onclick = submitOtp;
+            document.getElementById("resendOtpBtn").onclick = resendOtp;
+          } else {
+            document.getElementById("nativeOtpBtn").style.display = "none";
+          }
+        } else {
+          document.getElementById("result").innerHTML =
+            "Error: Missing redirect URL.";
+        }
+      }
+
+      function setupWalletUI(data) {
+        const redirectUrl = data.redirectUrl;
+        const paymentId = data.paymentId;
+
+        if (redirectUrl) {
+          const newTab = window.open(redirectUrl, "_blank");
+
+          const pollInterval = setInterval(() => {
+            if (newTab.closed) {
+              clearInterval(pollInterval);
+              pollWalletPaymentStatus(paymentId);
+            }
+          }, 1000);
+        } else {
+          document.getElementById("result").innerHTML =
+            "❌ Missing redirect URL for Wallet.";
+        }
+      }
+
+      function pollWalletPaymentStatus(paymentId) {
+        const currency = document.getElementById("currency").value;
+        const pollUrl = `/poll/${paymentId}?currency=${currency}`;
+        document.getElementById("loader").style.display = "block";
+
+        const pollInterval = setInterval(() => {
+          fetch(pollUrl)
+            .then((r) => r.json())
+            .then((status) => {
+              if (status.status === "captured") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "✅ Wallet Payment Successful: " + status.id;
+              } else if (status.status === "failed") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "❌ Wallet Payment Failed";
+              }
+            })
+            .catch((err) => {
+              console.error(err);
+              clearInterval(pollInterval);
+              document.getElementById("loader").style.display = "none";
+              document.getElementById("result").innerHTML =
+                "Error polling Wallet payment.";
+            });
+        }, 3000);
+      }
+
+      function setupFpxUI(data) {
+        const redirectUrl = data.redirectUrl;
+        const paymentId = data.paymentId;
+
+        if (redirectUrl) {
+          const newTab = window.open(redirectUrl, "_blank");
+
+          const pollInterval = setInterval(() => {
+            if (newTab.closed) {
+              clearInterval(pollInterval);
+              pollFpxPaymentStatus(paymentId);
+            }
+          }, 1000);
+        } else {
+          document.getElementById("result").innerHTML =
+            "❌ Missing redirect URL for FPX.";
+        }
+      }
+
+      function pollFpxPaymentStatus(paymentId) {
+        const currency = document.getElementById("currency").value;
+        const pollUrl = `/poll/${paymentId}?currency=${currency}`;
+        document.getElementById("loader").style.display = "block";
+
+        const pollInterval = setInterval(() => {
+          fetch(pollUrl)
+            .then((r) => r.json())
+            .then((status) => {
+              if (status.status === "captured") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "✅ FPX Payment Successful: " + status.id;
+              } else if (status.status === "failed") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "❌ FPX Payment Failed";
+              }
+            })
+            .catch((err) => {
+              console.error(err);
+              clearInterval(pollInterval);
+              document.getElementById("loader").style.display = "none";
+              document.getElementById("result").innerHTML =
+                "Error polling FPX payment.";
+            });
+        }, 3000);
+      }
+
+      function setupNetbankingUI(data) {
+        const redirectUrl = data.redirectUrl;
+        const paymentId = data.paymentId;
+
+        if (redirectUrl) {
+          const newTab = window.open(redirectUrl, "_blank");
+
+          const pollInterval = setInterval(() => {
+            if (newTab.closed) {
+              clearInterval(pollInterval);
+              pollNetbankingPaymentStatus(paymentId); // ✅ Pass it!
+            }
+          }, 1000);
+        } else {
+          document.getElementById("result").innerHTML =
+            "❌ Missing redirect URL.";
+        }
+      }
+
+      function generateOtp() {
+        fetch("/pay/otp/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            paymentId: cardPaymentId,
+            otpGenerateUrl: otpGenerateUrl,
+          }),
+        })
+          .then((res) => res.json())
+          .then((data) => {
+            otpSubmitUrl = data.otpSubmitUrl;
+            otpResendUrl = data.otpResendUrl;
+          })
+          .catch((err) => {
+            console.error(err);
+            alert("Error generating OTP");
+          });
+      }
+
+      function submitOtp() {
+        const otp = document.getElementById("otpInput").value;
+        if (!otp) {
+          alert("Please enter OTP");
+          return;
+        }
+
+        document.getElementById("loader").style.display = "block";
+
+        fetch("/pay/otp/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ otpSubmitUrl, otp }),
+        })
+          .then((res) => res.json())
+          .then((result) => {
+            document.getElementById("loader").style.display = "none";
+            if (result.success) {
+              pollCardPaymentStatus();
+            } else {
+              document.getElementById("result").innerHTML =
+                "❌ OTP Submit Failed";
+            }
+          })
+          .catch((err) => {
+            console.error(err);
+            document.getElementById("loader").style.display = "none";
+            alert("Error submitting OTP");
+          });
+      }
+
+      function resendOtp() {
+        fetch("/pay/otp/resend", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ otpResendUrl }),
+        })
+          .then((res) => res.json())
+          .then((result) => {
+            if (result.success) {
+              alert("OTP resent successfully");
+            } else {
+              alert("Error resending OTP");
+            }
+          })
+          .catch((err) => {
+            console.error(err);
+            alert("Error resending OTP");
+          });
+      }
+
+      function pollCardPaymentStatus() {
+        const currency = document.getElementById("currency").value;
+        const pollUrl = `/poll/${cardPaymentId}?currency=${currency}`;
+        document.getElementById("loader").style.display = "block";
+
+        const pollInterval = setInterval(() => {
+          fetch(pollUrl)
+            .then((r) => r.json())
+            .then((status) => {
+              if (status.status === "captured") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "✅ Card Payment Successful: " + status.id;
+              } else if (status.status === "failed") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "❌ Card Payment Failed";
+              }
+            })
+            .catch((err) => {
+              console.error(err);
+              clearInterval(pollInterval);
+              document.getElementById("loader").style.display = "none";
+              document.getElementById("result").innerHTML =
+                "Error polling Card payment.";
+            });
+        }, 3000);
+      }
+
+      function pollNetbankingPaymentStatus(paymentId) {
+        const currency = document.getElementById("currency").value;
+        const pollUrl = `/poll/${paymentId}?currency=${currency}`;
+        document.getElementById("loader").style.display = "block";
+
+        const pollInterval = setInterval(() => {
+          fetch(pollUrl)
+            .then((r) => r.json())
+            .then((status) => {
+              if (status.status === "captured") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "✅ Netbanking Payment Successful: " + status.id;
+              } else if (status.status === "failed") {
+                clearInterval(pollInterval);
+                document.getElementById("loader").style.display = "none";
+                document.getElementById("result").innerHTML =
+                  "❌ Netbanking Payment Failed";
+              }
+            })
+            .catch((err) => {
+              console.error(err);
+              clearInterval(pollInterval);
+              document.getElementById("loader").style.display = "none";
+              document.getElementById("result").innerHTML =
+                "Error polling Netbanking payment.";
+            });
+        }, 3000);
+      }
+    </script>
+  </body>
+</html>
